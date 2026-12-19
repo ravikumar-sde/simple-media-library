@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from "react";
-import { artwork } from "./space";
 import { webvtt } from "./course";
 import { read, write } from "./progress";
 export const clock = (t) =>
@@ -8,7 +7,9 @@ export const clock = (t) =>
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 const paths = {
-  books: "M4 4v16M9 4v16M14 5l5-1 3 15-5 1z",
+  panel: "M3 4h18v16H3z M10 4v16 M6 8h1m-1 4h1",
+  moon: "M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11z",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
   folder: "M3 19V5h7l2 3h9v11z M9 13.5h6 M12 10.5v6",
   left: "M15 6l-6 6 6 6",
   right: "M9 6l6 6-6 6",
@@ -70,8 +71,6 @@ export function Player({ lecture, index, stats, start, onSave, onEnd, toast }) {
   return (
     <div id="player" ref={ref}>
       <video playsInline></video>
-      <canvas width="1440" height="810"></canvas>
-      <div id="caption"></div>
       <button id="big" aria-label="Play"></button>
       <div id="controls">
         <input
@@ -93,8 +92,25 @@ export function Player({ lecture, index, stats, start, onSave, onEnd, toast }) {
             defaultValue="1"
           />
           <span id="time"></span>
-          <button id="speed">1×</button>
-          <button id="cc"></button>
+          <label
+            className="autoplay"
+            title="Automatically play the next lecture"
+          >
+            <span>Autoplay</span>
+            <input
+              type="checkbox"
+              role="switch"
+              id="auto"
+              aria-label="Autoplay"
+              defaultChecked={read("auto", true)}
+              onChange={(e) => write("auto", e.target.checked)}
+            />
+          </label>
+          <button id="speed" title="Playback speed">
+            1×
+          </button>
+          <button id="cc" aria-expanded="false"></button>
+          <div id="tracks" hidden role="group" aria-label="Subtitles" />
           <button id="full"></button>
         </div>
       </div>
@@ -104,19 +120,14 @@ export function Player({ lecture, index, stats, start, onSave, onEnd, toast }) {
 }
 function setup(player, current, index, stats, start, onSave, onEnd, toast) {
   const $ = (s) => player.querySelector(s),
-    video = $("video"),
-    canvas = $("canvas");
-  const sample = () => !!current.facts,
-    state = () => stats;
+    video = $("video");
+  const state = () => stats;
   let playing = false,
     pos = stats.done ? 0 : stats.pos || 0,
     rate = read("speed", 1),
-    draw,
-    last,
     urls = [],
     generation = 0,
-    hide,
-    frameId;
+    hide;
   const save = () => {
     stats.pos = pos;
     onSave();
@@ -133,18 +144,7 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
     urls.forEach((u) => URL.revokeObjectURL(u));
     urls = [];
     $("#error").hidden = true;
-    $("#caption").textContent = "";
-    canvas.hidden = !sample();
-    video.hidden = sample();
-    $("#mute").disabled = $("#volume").disabled = sample();
-    $("#cc").hidden = !current.subs?.length;
-    if (sample()) {
-      draw = artwork(canvas, current, index);
-      draw(pos);
-      paint();
-      if (start) play();
-      return;
-    }
+    $("#cc").hidden = true;
     paint();
     try {
       const f = await fileOf(current);
@@ -179,19 +179,42 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
         );
     }
   }
-  function captions(n) {
-    Array.from(video.textTracks).forEach(
-      (t, i) => (t.mode = i === n ? "showing" : "disabled"),
-    );
-    button($("#cc"), "cc", video.textTracks[n]?.label || "Subtitles off");
-    $("#cc").style.opacity = n < 0 ? 0.55 : 1;
+
+  const menu = $("#tracks"),
+    cc = $("#cc");
+  function showMenu(open) {
+    menu.hidden = !open;
+    cc.setAttribute("aria-expanded", open);
+    wake();
   }
-  $("#cc").onclick = () => {
-    const n =
-      Array.from(video.textTracks).findIndex((t) => t.mode === "showing") + 1;
-    captions(n);
-    write("captions", n < video.textTracks.length);
-    toast($("#cc").title);
+  function captions(n) {
+    const tracks = Array.from(video.textTracks);
+    if (!tracks.length) return;
+    cc.hidden = false;
+    tracks.forEach((t, i) => (t.mode = i === n ? "showing" : "disabled"));
+    button(cc, "cc", "Subtitles: " + (tracks[n]?.label || "Off"));
+    cc.classList.toggle("enabled", !!tracks[n]);
+    menu.replaceChildren();
+    for (const [i, label] of ["Off", ...tracks.map((t) => t.label)].entries()) {
+      const option = document.createElement("button");
+      option.textContent = label;
+      option.setAttribute("aria-pressed", i - 1 === n);
+      option.onclick = () => {
+        write("captions", i !== 0);
+        captions(i - 1);
+        showMenu(false);
+        cc.focus();
+      };
+      menu.append(option);
+    }
+  }
+  cc.onclick = () => showMenu(menu.hidden);
+  player.onpointerdown = (e) => {
+    if (!menu.hidden && !menu.contains(e.target) && !cc.contains(e.target))
+      showMenu(false);
+  };
+  player.onkeydown = (e) => {
+    if (e.key === "Escape") showMenu(false);
   };
   function paint() {
     const duration = current.duration || state().duration || 0;
@@ -206,7 +229,8 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
   function wake() {
     player.classList.remove("idle");
     clearTimeout(hide);
-    if (playing) hide = setTimeout(() => player.classList.add("idle"), 2800);
+    if (playing && menu.hidden)
+      hide = setTimeout(() => player.classList.add("idle"), 2800);
   }
   function status(on) {
     playing = on;
@@ -220,14 +244,9 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
     save();
   }
   function play() {
-    if (sample()) {
-      if (pos >= current.duration) pos = 0;
-      status(true);
-      last = performance.now();
-    } else
-      video.play().catch((e) => {
-        if (e.name === "NotAllowedError") toast("Press Play to continue.");
-      });
+    video.play().catch((e) => {
+      if (e.name === "NotAllowedError") toast("Press Play to continue.");
+    });
   }
   function toggle() {
     playing ? pause() : play();
@@ -239,56 +258,40 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
     pos = 0;
     save();
     onEnd();
-    if (sample()) {
-      draw(0);
-      paint();
-    }
   }
   video.onplay = () => {
-    if (!sample()) status(true);
+    status(true);
   };
   video.onpause = () => {
-    if (!sample() && video.paused) {
+    if (video.paused) {
       status(false);
       save();
     }
   };
   video.ontimeupdate = () => {
-    if (!sample() && video.readyState) {
+    if (video.readyState) {
       pos = video.currentTime;
       paint();
     }
   };
   video.onended = ended;
   video.onerror = () => {
-    if (!sample() && video.hasAttribute("src")) {
+    if (video.hasAttribute("src")) {
       $("#error").hidden = false;
       $("#error").textContent =
         "Unable to play this file. Try an H.264 MP4 or WebM video.";
       pause();
     }
   };
-  function frame(now) {
-    if (playing && sample()) {
-      pos += (Math.max(0, now - last) * rate) / 1000;
-      last = now;
-      draw(pos);
-      paint();
-      if (pos >= current.duration) ended();
-    }
-    frameId = requestAnimationFrame(frame);
-  }
-  frameId = requestAnimationFrame(frame);
   const interval = setInterval(() => {
     if (playing) save();
   }, 4000);
   window.addEventListener("pagehide", save);
   player.onpointermove = wake;
-  for (const el of [video, canvas, $("#play"), $("#big")]) el.onclick = toggle;
+  for (const el of [video, $("#play"), $("#big")]) el.onclick = toggle;
   $("#seek").oninput = (e) => {
     pos = +e.target.value;
-    if (sample()) draw(pos);
-    else video.currentTime = pos;
+    video.currentTime = pos;
     paint();
     save();
   };
@@ -296,7 +299,7 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
     button(
       $("#mute"),
       video.muted || !video.volume ? "mute" : "sound",
-      sample() ? "Silent sample" : video.muted ? "Unmute" : "Mute",
+      video.muted ? "Unmute" : "Mute",
     );
     $("#volume").value = video.muted ? 0 : video.volume;
     $("#volume").style.setProperty("--value", $("#volume").value * 100 + "%");
@@ -322,11 +325,7 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
       ? document.exitFullscreen()
       : player.requestFullscreen();
   document.onkeydown = (e) => {
-    if (
-      e.code === "Space" &&
-      !document.querySelector("dialog").open &&
-      !e.target.matches("input,button")
-    ) {
+    if (e.code === "Space" && !e.target.matches("input,button")) {
       e.preventDefault();
       toggle();
     }
@@ -339,7 +338,7 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
     generation++;
     clearInterval(interval);
     clearTimeout(hide);
-    cancelAnimationFrame(frameId);
+
     window.removeEventListener("pagehide", save);
     document.onkeydown = null;
     video.onpause =

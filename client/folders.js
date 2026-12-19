@@ -11,7 +11,12 @@ async function folder(key, value) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction("folders", value ? "readwrite" : "readonly"),
       store = tx.objectStore("folders");
-    const req = value ? store.put(value, key) : store.get(key);
+    const req =
+      key === undefined
+        ? store.getAllKeys()
+        : value
+          ? store.put(value, key)
+          : store.get(key);
     tx.oncomplete = () => {
       resolve(req.result);
       db.close();

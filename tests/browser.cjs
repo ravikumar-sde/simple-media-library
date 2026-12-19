@@ -28,17 +28,16 @@ const { chromium } = require("playwright"),
       const p = await b.newPage({ viewport: { width: 1366, height: 850 } });
       p.on("pageerror", (e) => console.error(e));
       await p.goto("http://127.0.0.1:4399");
-      await p.waitForSelector(".current", { timeout: 5000 });
 
-      await p.click("#big");
-      await p.waitForTimeout(800);
+      p.setDefaultTimeout(5500);
+      await p.waitForSelector("#pick");
+      assert.equal(await p.locator("video").count(), 0);
+      if (process.env.PREVIEW) await p.screenshot({ path: "preview.png" });
+      await p.click("#theme");
+      const dark = await p.locator(".app").getAttribute("class");
       await p.reload();
-      await p.waitForSelector(".current");
-      assert(
-        await p.evaluate(
-          () => Number(document.querySelector("#seek").value) > 0.3,
-        ),
-      );
+      await p.waitForSelector("#pick");
+      assert.equal(await p.locator(".app").getAttribute("class"), dark);
       await p.evaluate(async () => {
         const c = document.createElement("canvas"),
           ctx = c.getContext("2d"),
@@ -78,10 +77,61 @@ const { chromium } = require("playwright"),
         input.dispatchEvent(new Event("change", { bubbles: true }));
       });
       await p.waitForFunction(
-        () => document.querySelector("#lesson").textContent === "Start",
+        () => document.querySelector("#lesson")?.textContent === "Start",
         null,
         { timeout: 5000 },
       );
+
+      await p.waitForSelector("#cc");
+      const player = await p.locator("#player").boundingBox(),
+        sidebar = await p.locator("aside").boundingBox();
+      assert.equal(sidebar.x + sidebar.width, player.x);
+      assert.equal(player.y, (await p.locator("header").boundingBox()).height);
+      await p.setViewportSize({ width: 1518, height: 680 });
+      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const bottom = await p.evaluate(() => {
+        const panel = document.querySelector("aside");
+        const list = document.querySelector("#list");
+        const details = document.querySelector(".details");
+        const before = panel.getBoundingClientRect().bottom;
+        const extra = document.createElement("div");
+        extra.style.height = "1800px";
+        list.append(extra);
+        const result = {
+          before,
+          after: panel.getBoundingClientRect().bottom,
+          details: details.getBoundingClientRect().bottom,
+          scrollable: list.scrollHeight > list.clientHeight,
+          scrolled: window.scrollY > 0,
+        };
+        extra.remove();
+        window.scrollTo(0, 0);
+        return result;
+      });
+      assert(bottom.scrolled && bottom.scrollable);
+      assert.equal(bottom.before, bottom.details);
+      assert.equal(bottom.after, bottom.details);
+      await p.setViewportSize({ width: 1366, height: 850 });
+      assert.equal(await p.locator("#library").count(), 0);
+      assert.equal(await p.locator(".autoplay + #speed").count(), 1);
+      assert.equal(await p.locator(".summary #toggle").innerText(), "");
+      await p.click("#auto");
+      await p.click(".summary #toggle");
+      assert.equal(await p.isChecked("#auto"), false);
+      await p.click("#auto");
+      assert.equal(await p.locator("nav #toggle").count(), 1);
+      assert.equal((await p.locator("#player").boundingBox()).width, 1366);
+      await p.click("#toggle");
+      await p.click("#cc");
+      await p.click("#tracks button:first-child");
+      assert.equal(
+        await p.evaluate(
+          () => document.querySelector("video").textTracks[0].mode,
+        ),
+        "disabled",
+      );
+      await p.click("#cc");
+      await p.click("#tracks button:last-child");
       await p.click("#big", { timeout: 3000 });
       await p.waitForFunction(
         () =>
@@ -101,11 +151,32 @@ const { chromium } = require("playwright"),
       await p.setViewportSize({ width: 375, height: 790 });
       assert(await p.evaluate(() => document.body.scrollWidth <= 375));
 
-      const record = await db
-        .db()
-        .collection("progress")
-        .findOne({ _id: "demo" });
-      assert(JSON.parse(record.snapshot).items["0-0"].pos > 0.3);
+      await p.click(".brand");
+      await p.waitForSelector(".card");
+      assert.match(await p.innerText(".card"), /67% complete/);
+      await p.click(".card");
+      await p.waitForSelector("#lesson");
+      assert.equal(await p.innerText("#lesson"), "Final");
+      await p.reload();
+      await p.waitForSelector(".card");
+      assert.equal(await p.locator("video").count(), 0);
+      assert.equal(await p.innerText("h1"), "Your Media");
+      await p.click(".removeFolder");
+      await p.click('dialog button[value="cancel"]');
+      assert.equal(await p.locator(".card").count(), 1);
+      await p.click(".removeFolder");
+      await p.click(".confirmRemove");
+      await p.waitForSelector("#pick");
+      await p.reload();
+      await p.waitForSelector("#pick");
+      assert.equal(await p.locator(".card").count(), 0);
+      assert(
+        await p.evaluate(() =>
+          Object.keys(localStorage).some((key) => key.startsWith("progress/")),
+        ),
+      );
+      const record = await db.db().collection("progress").findOne({});
+      assert.equal(JSON.parse(record.snapshot).last, "10 End/1 Final.webm");
     } finally {
       await b.close();
     }

@@ -69,7 +69,7 @@ if (process.argv.includes("--dev")) {
 } else
   app.use(express.static(fileURLToPath(new URL("../dist/", import.meta.url))));
 function open() {
-  console.log("Lecturely running at " + address);
+  console.log("SML running at " + address);
   if (process.argv.includes("--open") && process.platform === "win32")
     spawn("explorer.exe", [address], { windowsHide: true });
 }
@@ -78,7 +78,7 @@ app.listen(port, "127.0.0.1", open).on("error", async (err) => {
     const html = await fetch(address)
       .then((r) => r.text())
       .catch(() => "");
-    if (html.includes("<title>Lecturely")) {
+    if (html.includes("<title>SML")) {
       open();
       return;
     }
