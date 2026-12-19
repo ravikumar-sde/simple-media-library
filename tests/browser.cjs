@@ -63,7 +63,11 @@ const { chromium } = require("playwright"),
         ]) {
           const sub = path.endsWith("srt"),
             file = new File(
-              sub ? ["1\n00:00:00,000 --> 00:00:02,500\nTest\n"] : chunks,
+              sub
+                ? [
+                    "1\n00:00:00,000 --> 00:00:02,500\nTest subtitle above the player controls\n",
+                  ]
+                : chunks,
               path.split("/")[1],
               { type: sub ? "text/plain" : "video/webm" },
             );
@@ -139,6 +143,13 @@ const { chromium } = require("playwright"),
           document.querySelector("video").currentTime > 0.4,
         null,
         { timeout: 4000 },
+      );
+      assert.equal(
+        await p.evaluate(
+          () =>
+            document.querySelector("video").textTracks[0].activeCues[0].line,
+        ),
+        -5,
       );
       await p.waitForFunction(
         () =>

@@ -1,6 +1,6 @@
 # SML (Simple Media Library)
 
-A single-user course player for local video folders. Watch lectures in numeric order, follow SRT or WebVTT subtitles, automatically advance across modules, and resume where you stopped.
+SML is a MERN app that turns local video folders into an organized course library. Watch lectures in order with SRT or WebVTT subtitles, autoplay across modules, and resume where you left off. Videos stay on your device while MongoDB saves your progress.
 
 ![SML dashboard](preview.png)
 

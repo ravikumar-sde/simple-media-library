@@ -167,6 +167,15 @@ function setup(player, current, index, stats, start, onSave, onEnd, toast) {
         const track = document.createElement("track");
         track.kind = "subtitles";
         track.label = sub.name;
+        track.onload = () => {
+          // Leave four lines clear below captions, preserving explicit VTT positions.
+          for (const cue of track.track.cues ?? []) {
+            if (cue.line === "auto" && !cue.vertical && !cue.region) {
+              cue.snapToLines = true;
+              cue.line = -5;
+            }
+          }
+        };
         track.src = URL.createObjectURL(new Blob([data], { type: "text/vtt" }));
         urls.push(track.src);
         video.append(track);
